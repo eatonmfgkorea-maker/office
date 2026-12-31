@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>사무용품신청 V001</title>
+<title>사무용품신청 V002</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Gothic+A1:wght@400;500;700;900&display=swap" rel="stylesheet">
@@ -47,6 +47,9 @@
   .msg { min-height:20px; font-size:14px; color:var(--acc); font-weight:700; }
   .msg.ok { color:var(--done); }
   .tot td { border-bottom:0; border-top:2px solid var(--ink); font-weight:900; font-size:18px; }
+  #list input[type=checkbox] { width:20px; height:20px; accent-color:var(--ink); vertical-align:middle; }
+  #list tr.on { background:var(--hover); }
+  .pkbar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:12px 14px; margin-bottom:12px; border:2px solid var(--ink); background:var(--paper); }
   /* 신청 입력 */
   .hd, .ln { display:grid; grid-template-columns:minmax(0,3fr) minmax(0,2fr) 130px 90px 130px 40px; gap:8px; align-items:center; }
   .hd { font-size:13px; font-weight:700; color:var(--muted); padding:8px 0; border-bottom:2px solid var(--ink); }
@@ -109,7 +112,7 @@
       removeItem: function (k) { try { localStorage.removeItem(k); } catch (e) {} return run('readwrite', function (s) { return s.delete(k); }).catch(function () {}); }
     };
   })();
-  var client = null, me = null, rows = [], flt = 'all', q = '', lines = [], editId = null, inForm = false, dirty = false;
+  var client = null, me = null, rows = [], flt = 'all', q = '', lines = [], editId = null, inForm = false, dirty = false, pick = null;  // pick: 엑셀 복사할 신청 고르는 중이면 {id:1}
 
   function $(id) { return document.getElementById(id); }
   function esc(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -178,12 +181,13 @@
   function brief(it) { it = it || []; return esc(it[0] ? it[0].n : '') + (it.length > 1 ? ' <span style="color:var(--muted)">외 ' + (it.length - 1) + '건</span>' : ''); }
   function stTag(r) { return '<span class="st' + (r.status === 'done' ? ' done' : '') + '">' + (r.status === 'done' ? '완료' : '신청') + '</span>'; }
   function listView() {
-    inForm = false; dirty = false;
-    $('main').innerHTML = '<div class="bar"><button class="b1" id="nw" type="button">새 신청</button><div class="sp"></div>' +
+    inForm = false; dirty = false; pick = null;
+    $('main').innerHTML = '<div class="bar"><button class="b1" id="nw" type="button">새 신청</button><button class="b2" id="xl" type="button">엑셀 복사</button><div class="sp"></div>' +
       '<div style="width:220px;max-width:100%"><input type="search" id="q" placeholder="신청자 · 물품명 · 코드명" aria-label="찾기" value="' + esc(q) + '"></div>' +
       '<div class="seg" id="seg"></div></div>' +
-      '<table id="list"><thead><tr><th>신청일</th><th>신청자</th><th>물품</th><th class="r">총가격</th><th>상태</th><th class="hm">완료일</th></tr></thead><tbody></tbody></table>';
+      '<div id="pk"></div><table id="list"><thead><tr><th id="ckH" style="width:40px" hidden><input type="checkbox" id="ckA" aria-label="보이는 신청 모두 고르기"></th><th>신청일</th><th>신청자</th><th>물품</th><th class="r">총가격</th><th>상태</th><th class="hm">완료일</th></tr></thead><tbody></tbody></table>';
     $('nw').onclick = function () { formView([], null); };
+    $('xl').onclick = function () { pick = pick ? null : {}; if (pick && flt === 'all') flt = 'req'; paintRows(); };
     $('q').oninput = function () { q = this.value; paintRows(); };
     paintRows();
   }
@@ -194,10 +198,33 @@
     $('seg').innerHTML = [['all', '전체'], ['req', '신청'], ['done', '완료']].map(function (a) { return '<button type="button" data-f="' + a[0] + '" class="' + (flt === a[0] ? 'on' : '') + '">' + a[1] + ' ' + c[a[0]] + '</button>'; }).join('');
     $('seg').querySelectorAll('button').forEach(function (b) { b.onclick = function () { flt = b.dataset.f; paintRows(); }; });
     var show = hit.filter(function (r) { return flt === 'all' || (r.status === 'done') === (flt === 'done'); });
+    pickBar(show);
     var tb = $('list').querySelector('tbody');
-    tb.innerHTML = show.map(function (r) { return '<tr data-id="' + r.id + '" tabindex="0"><td class="nw">' + esc(r.req_date) + '</td><td class="nw">' + esc(r.by_name) + '</td><td>' + brief(r.items) + '</td><td class="r">' + won(total(r.items)) + '원</td><td>' + stTag(r) + '</td><td class="nw hm">' + day(r.done_at) + '</td></tr>'; }).join('') ||
-      '<tr style="cursor:default"><td colspan="6" class="empty">' + (rows.length ? '조건에 맞는 신청이 없습니다.' : '아직 신청이 없습니다. «새 신청»을 눌러 시작하세요.') + '</td></tr>';
-    tb.querySelectorAll('tr[data-id]').forEach(function (t) { var go = function () { detail(+t.dataset.id); }; t.onclick = go; t.onkeydown = function (e) { if (e.key === 'Enter') go(); }; });
+    tb.innerHTML = show.map(function (r) { return '<tr data-id="' + r.id + '" tabindex="0"' + (pick && pick[r.id] ? ' class="on"' : '') + '>' + (pick ? '<td><input type="checkbox" tabindex="-1" aria-label="' + esc(r.by_name + ' ' + r.req_date) + '"' + (pick[r.id] ? ' checked' : '') + '></td>' : '') + '<td class="nw">' + esc(r.req_date) + '</td><td class="nw">' + esc(r.by_name) + '</td><td>' + brief(r.items) + '</td><td class="r">' + won(total(r.items)) + '원</td><td>' + stTag(r) + '</td><td class="nw hm">' + day(r.done_at) + '</td></tr>'; }).join('') ||
+      '<tr style="cursor:default"><td colspan="7" class="empty">' + (rows.length ? '조건에 맞는 신청이 없습니다.' : '아직 신청이 없습니다. «새 신청»을 눌러 시작하세요.') + '</td></tr>';
+    tb.querySelectorAll('tr[data-id]').forEach(function (t) { var go = function () { var id = +t.dataset.id; if (!pick) return detail(id); if (pick[id]) delete pick[id]; else pick[id] = 1; paintRows(); }; t.onclick = go; t.onkeydown = function (e) { if (e.key === 'Enter') go(); }; });
+  }
+
+  // ----- 엑셀 복사: 고른 신청을 구매 양식 칸 순서(Item · Description · Q'ty · Unit Price · Amount · Purpose)로 -----
+  function picked() { return rows.filter(function (r) { return pick && pick[r.id]; }).sort(function (a, b) { return a.by_name === b.by_name ? a.id - b.id : (a.by_name < b.by_name ? -1 : 1); }); }
+  function pickBar(show) {
+    $('xl').textContent = pick ? '복사 그만두기' : '엑셀 복사'; $('ckH').hidden = !pick;
+    if (!pick) { $('pk').innerHTML = ''; return; }
+    var P = picked(), n = P.reduce(function (a, r) { return a + r.items.length; }, 0), sum = P.reduce(function (a, r) { return a + total(r.items); }, 0);
+    $('pk').innerHTML = '<div class="pkbar"><button class="b1" id="pkGo" type="button"' + (n ? '' : ' disabled') + '>엑셀복사</button><span>' + (n ? '신청 <b>' + P.length + '건</b> · 물품 <b>' + n + '줄</b> · 합계 <b>' + won(sum) + '원</b>' : '복사할 신청을 체크하세요.') + '</span><span class="msg" id="pkM"></span></div>';
+    $('pkGo').onclick = function () { copyXl(P, n); };
+    var all = $('ckA'); all.checked = show.length > 0 && show.every(function (r) { return pick[r.id]; });
+    all.onclick = function () { var on = all.checked; show.forEach(function (r) { if (on) pick[r.id] = 1; else delete pick[r.id]; }); paintRows(); };
+  }
+  function copyXl(P, n) {
+    var cell = function (v) { v = String(v == null ? '' : v).replace(/[\t\r\n]+/g, ' ').trim(); return /^[=+\-@]/.test(v) ? ' ' + v : v; };  // 물품명이 수식으로 읽히지 않게
+    var last = null, out = [];
+    P.forEach(function (r) { r.items.forEach(function (x) {
+      out.push([cell(x.c), cell(x.n), num(x.q), num(x.p), num(x.p) * num(x.q), r.by_name === last ? '〃' : cell(r.by_name)].join('\t')); last = r.by_name;
+    }); });
+    var tsv = out.join('\r\n'), ok = function () { say('pkM', n + '줄 복사됨 — 엑셀 양식의 Item 첫 칸에서 Ctrl+V', true); };
+    var old = function () { var t = document.createElement('textarea'); t.value = tsv; t.style.position = 'fixed'; t.style.opacity = '0'; document.body.appendChild(t); t.select(); var done = false; try { done = document.execCommand('copy'); } catch (e) {} t.remove(); if (done) ok(); else say('pkM', '복사하지 못했습니다. 다시 눌러 주세요.'); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(tsv).then(ok, old); else old();
   }
 
   // ----- 신청 한 건 보기 -----
@@ -318,7 +345,7 @@
 
   window.addEventListener('beforeunload', function (e) { if (inForm && dirty) { e.preventDefault(); e.returnValue = ''; } });
   // 다른 창에 갔다 오면 목록 새로 불러옴 (쓰는 중에는 안 함)
-  document.addEventListener('visibilitychange', function () { if (!document.hidden && me && !inForm && !$('back') && $('list')) load(); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && me && !inForm && !pick && !$('back') && $('list')) load(); });
 
   paintWho();
   try { client = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'mfg-sb-test-auth', storage: authStore } }); }
