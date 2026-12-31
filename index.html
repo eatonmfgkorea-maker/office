@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>사무용품신청 V002</title>
+<title>사무용품신청 V003</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Gothic+A1:wght@400;500;700;900&display=swap" rel="stylesheet">
@@ -170,7 +170,7 @@
 
   // ----- 목록 -----
   function load() {
-    return client.from('office_requests').select('*').order('id', { ascending: false }).limit(1000).then(function (r) {
+    return client.from('office_requests').select('*').order('req_date', { ascending: false }).order('id', { ascending: false }).limit(1000).then(function (r) {
       if (r.error) throw r.error;
       rows = r.data || []; if (!inForm) listView();
     }).catch(function (e) {
@@ -235,7 +235,7 @@
       '<div class="scr"><table><thead><tr><th>물품명</th><th>코드명</th><th class="r">가격</th><th class="r">개수</th><th class="r">총가격</th></tr></thead><tbody>' +
       r.items.map(function (x) { return '<tr><td>' + esc(x.n) + '</td><td>' + esc(x.c) + '</td><td class="r">' + won(x.p) + '</td><td class="r">' + won(x.q) + '</td><td class="r">' + won(num(x.p) * num(x.q)) + '</td></tr>'; }).join('') +
       '<tr class="tot"><td colspan="4">합계</td><td class="r">' + won(total(r.items)) + '원</td></tr></tbody></table></div>' +
-      (done ? '<div style="font-size:14px;color:var(--sub)">불출 완료: ' + day(r.done_at) + ' ' + esc(r.done_by || '') + '</div>' : '') +
+      (done ? '<div style="font-size:14px;color:var(--sub)">불출 완료: ' + (r.done_at ? day(r.done_at) + ' ' : '') + esc(r.done_by || '') + '</div>' : '') +
       '<div class="row"><button class="' + (done ? 'b2' : 'b1') + '" id="dSt" type="button">' + (done ? '신청으로 되돌리기' : '불출 완료') + '</button><button class="b2" id="dCp" type="button">이 내용으로 새 신청</button>' +
       (can ? '<button class="b2" id="dEd" type="button">고치기</button><button class="b2 warn" id="dRm" type="button">지우기</button>' : '') + '<div class="sp" style="flex:1"></div><button class="lk" id="dX" type="button">닫기</button></div><div class="msg" id="dM"></div>');
     $('dX').onclick = closeModal;
